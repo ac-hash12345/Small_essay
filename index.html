@@ -14,6 +14,7 @@
     .layout.nav-collapsed{grid-template-columns:minmax(0,1fr)}.side[hidden]{display:none}
     .nav-toggle{flex:none;white-space:nowrap;font-size:14px;padding:6px 10px;min-height:36px}
     .side{position:sticky;top:92px;height:calc(100vh - 115px);overflow:hidden;display:flex;flex-direction:column}.search{padding:14px;border-bottom:1px solid var(--line)}.search input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:12px;outline:none}.search input:focus{border-color:var(--blue);box-shadow:0 0 0 3px #2563eb1a}
+    .list-heading{margin:8px 12px 4px;font-size:13px;color:var(--muted)}
     .list{padding:8px;overflow:auto}.essay{width:100%;text-align:left;border:0;background:transparent;border-radius:12px;padding:11px 12px;color:var(--ink);cursor:pointer}.essay:hover{background:#f1f5f9}.essay.active{background:var(--soft);color:#174ea6}.essay b{display:block;font-size:14px}.essay span{font-size:12px;color:var(--muted)}
     .main{padding:24px}.empty{padding:90px 20px;text-align:center;color:var(--muted)}h1{font-size:29px;line-height:1.25;margin:0 0 7px}.meta{color:var(--muted);margin-bottom:20px}.toolbar{display:flex;flex-wrap:wrap;gap:9px;margin:18px 0}.btn{border:1px solid var(--line);background:white;color:var(--ink);padding:9px 13px;border-radius:11px;cursor:pointer}.btn:hover{border-color:#9fb3c8}.btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)}.btn.green{background:var(--green);color:#fff;border-color:var(--green)}.speed{border:1px solid var(--line);border-radius:11px;padding:8px;background:white}
     .tabs{display:flex;gap:5px;border-bottom:1px solid var(--line);overflow:auto;margin-bottom:18px}.tab{border:0;background:transparent;padding:11px 14px;color:var(--muted);white-space:nowrap;cursor:pointer;border-bottom:3px solid transparent}.tab.active{color:var(--blue);border-bottom-color:var(--blue);font-weight:700}
@@ -69,14 +70,40 @@ function parse(txt){
 }
 function fullText(e){return (e.full.length?e.full:e.pairs.map(p=>p.en)).join('\n\n')}
 function wordsHtml(text,ctx){return text.split(/([A-Za-z]+(?:['’\-][A-Za-z]+)*)/g).map((w,i)=>i%2===0?esc(w):`<span class="word" data-word="${w}" data-context="${esc(ctx)}">${w}</span>`).join('')}
-function renderList(q=''){const list=S.essays.map((e,i)=>({e,i})).filter(o=>(o.e.title+' '+fullText(o.e)).toLowerCase().includes(q.toLowerCase()));$('#list').innerHTML=list.map(o=>`<button class="essay ${o.i===S.current?'active':''}" data-i="${o.i}"><b>${esc(o.e.title)}</b><span>${o.e.pairs.length} 个对照句</span></button>`).join('');document.querySelectorAll('.essay').forEach(b=>b.onclick=()=>{stopSpeak();S.current=+b.dataset.i;S.tab='study';render()})}
+function renderList(query = '') {
+  const groups = new Map();
+  const search = query.trim().toLowerCase();
+  S.essays.forEach((essay, index) => {
+    if (!(essay.title + ' ' + fullText(essay)).toLowerCase().includes(search)) return;
+    const category = essay.title.match(/（(应用文|图画|图表|材料) \d+ ·|（(附篇) ·/);
+    const group = category ? '冲刺预测 · ' + (category[1] || category[2]) : '原有范文';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push({essay, index});
+  });
+  $('#list').innerHTML = [...groups].map(([group, entries]) => `
+    <section aria-label="${esc(group)}">
+      <h2 class="list-heading">${esc(group)}</h2>
+      ${entries.map(({essay, index}) => `
+        <button type="button" class="essay ${index === S.current ? 'active' : ''}" data-i="${index}">
+          <b>${esc(essay.title)}</b><span>${essay.pairs.length} 个对照段落</span>
+        </button>`).join('')}
+    </section>`).join('') || '<div class="notice">没有找到匹配的作文</div>';
+  document.querySelectorAll('.essay').forEach(button => {
+    button.onclick = () => {
+      stopSpeak();
+      S.current = Number(button.dataset.i);
+      S.tab = 'study';
+      render();
+    };
+  });
+}
 function render(){renderList($('#search').value);const e=S.essays[S.current];if(!e)return;let content='';
  if(S.tab==='study')content=`<div class="${S.hideZh?'hidezh':''}">${e.pairs.map((p,i)=>`<div class="sentence"><div class="en">${wordsHtml(p.en,p.zh)}</div><div class="zh">${esc(p.zh)}</div><button class="btn sentenceSpeak" title="朗读本句" aria-label="朗读本句" data-index="${i}">🔊</button><button class="btn sentence-star" type="button" data-index="${i}" onclick="toggleStar(this)"></button></div>`).join('')}</div>`;
  if(S.tab==='recite')content=`<div class="toolbar"><button class="btn" onclick="toggleAllRecite(true)">显示全部英文</button><button class="btn" onclick="toggleAllRecite(false)">隐藏全部英文</button></div>${e.pairs.map((p,i)=>`<div class="reciteRow"><div class="reciteZh">${esc(p.zh)}</div><button class="btn" onclick="document.getElementById('ra${i}').classList.toggle('show')">看答案</button><div class="reciteAnswer" id="ra${i}">${wordsHtml(p.en,p.zh)}</div></div>`).join('')}`;
  if(S.tab==='cloze')content=e.pairs.map((p,i)=>`<div class="sentence"><div class="en">${cloze(p.en,i)}</div><div class="zh">${esc(p.zh)}</div></div>`).join('')+`<p class="notice">点击横线可显示或隐藏单词。</p>`;
  if(S.tab==='dictation')content=`<textarea id="writing" placeholder="根据中文或记忆，在这里默写英文全文…"></textarea><div class="toolbar"><button class="btn green" onclick="checkWriting()">核对默写</button><button class="btn" onclick="toggleAnswer()">显示参考答案</button><button class="btn" onclick="clearWriting()">清空</button></div><div class="score" id="score" style="display:none"></div><div class="answer" id="answer">${esc(fullText(e))}</div>`;
  if(S.tab==='vocab')content=renderVocab();
- $('#main').innerHTML=`<h1>${esc(e.title)}</h1><div class="meta">${esc(e.source)} · 共 ${e.pairs.length} 个对照句</div><div class="toolbar"><button class="btn primary" onclick="speakTrack(fullText(S.essays[S.current]),'full')">朗读全文</button><button class="btn" onclick="stopSpeak()">停止</button><select class="speed" aria-label="朗读语速" onchange="setRate(this.value)"><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1">1.0×</option><option value="1.15">1.15×</option></select><button class="btn" onclick="toggleZh()">${S.hideZh?'显示翻译':'隐藏翻译'}</button><button class="btn green" id="done-toggle" onclick="markDone()">标记已掌握</button></div><div id="audio-status" class="notice" role="status"></div><div class="tabs">${[['study','逐句背诵'],['recite','全文背诵'],['cloze','关键词挖空'],['dictation','全文默写'],['vocab','生词本']].map(t=>`<button class="tab ${S.tab===t[0]?'active':''}" data-tab="${t[0]}">${t[1]}</button>`).join('')}</div><div id="content">${content}</div><p class="notice">提示：点击英文单词可查词，点击 ☆ 可标记难句。</p>`;
+ $('#main').innerHTML=`<h1>${esc(e.title)}</h1><div class="meta">${esc(e.source)} · 共 ${e.pairs.length} 个对照段落</div><div class="toolbar"><button class="btn primary" onclick="speakTrack(fullText(S.essays[S.current]),'full')">朗读全文</button><button class="btn" onclick="stopSpeak()">停止</button><select class="speed" aria-label="朗读语速" onchange="setRate(this.value)"><option value="0.75">0.75×</option><option value="0.9">0.9×</option><option value="1">1.0×</option><option value="1.15">1.15×</option></select><button class="btn" onclick="toggleZh()">${S.hideZh?'显示翻译':'隐藏翻译'}</button><button class="btn green" id="done-toggle" onclick="markDone()">标记已掌握</button></div><div id="audio-status" class="notice" role="status"></div><div class="tabs">${[['study','逐句背诵'],['recite','全文背诵'],['cloze','关键词挖空'],['dictation','全文默写'],['vocab','生词本']].map(t=>`<button class="tab ${S.tab===t[0]?'active':''}" data-tab="${t[0]}">${t[1]}</button>`).join('')}</div><div id="content">${content}</div><p class="notice">提示：点击英文单词可查词，点击 ☆ 可标记难句。</p>`;
  document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{S.tab=b.dataset.tab;render()});document.querySelectorAll('.sentenceSpeak').forEach(button => {
    const index = Number(button.dataset.index);
    button.onclick = () => speakTrack(e.pairs[index].en, 's' + (index + 1));
@@ -931,6 +958,6 @@ function toggleZh(){S.hideZh=!S.hideZh;render()} function vocab(){return readLoc
 function renderVocab(){let v=vocab();return `<div class="vocabList">${v.length?v.map((x,i)=>`<div class="vrow"><b>${esc(x.word)}</b><span>${esc(x.meaning)}</span><button class="btn" onclick="removeVocab(${i})">移除</button></div>`).join(''):'还没有生词。背诵时点击单词即可添加。'}</div>`}function removeVocab(i){let v=vocab();v.splice(i,1);writeLocal('essay_vocab',v);render()}
 function norm(s){return s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().split(/\s+/)}function checkWriting(){let a=norm(fullText(S.essays[S.current])),b=norm($('#writing').value),hit=b.filter((x,i)=>x===a[i]).length,score=Math.round(hit/Math.max(a.length,1)*100);$('#score').style.display='block';$('#score').innerHTML=`顺序匹配度：<b>${score}%</b>。建议对照参考答案检查拼写和漏句。`}function toggleAnswer(){$('#answer').classList.toggle('show')}function clearWriting(){$('#writing').value='';writeLocal(draftKey(),'');$('#score').style.display='none'}
 function done(){return readLocal('essay_done',[])}function markDone(){let d=done(),i=S.current;if(d.includes(i))d=d.filter(x=>x!==i);else d.push(i);writeLocal('essay_done',d);updateProgress()}function updateProgress(){let p=Math.round(done().length/Math.max(S.essays.length,1)*100);$('#pbar').style.width=p+'%';const doneButton=$('#done-toggle');if(doneButton){const mastered=done().includes(S.current);doneButton.textContent=mastered?'已掌握 · 取消':'标记已掌握';doneButton.setAttribute('aria-pressed',String(mastered))}$('#ptxt').textContent=`学习进度 ${p}%`}
-fetch('audio/manifest.json?voice=ava').then(response => response.ok ? response.json() : {}).then(manifest => {audioManifest = manifest || {};}).catch(() => {});
-$('#search').oninput=e=>renderList(e.target.value);fetch('source.txt').then(r=>{if(!r.ok)throw new Error('source.txt');return r.text()}).then(t=>{S.essays=parse(t);renderList();render()}).catch(()=>$('#main').innerHTML='<div class="empty">作文内容加载失败，请刷新页面。</div>');
+fetch('audio/manifest.json?v=predictions').then(response => response.ok ? response.json() : {}).then(manifest => {audioManifest = manifest || {};}).catch(() => {});
+$('#search').oninput=e=>renderList(e.target.value);fetch('source.txt?v=predictions').then(r=>{if(!r.ok)throw new Error('source.txt');return r.text()}).then(t=>{S.essays=parse(t);renderList();render()}).catch(()=>$('#main').innerHTML='<div class="empty">作文内容加载失败，请刷新页面。</div>');
 </script></body></html>
